@@ -1,0 +1,9 @@
+{
+	"id": "notion-sync",
+	"name": "Notion Sync",
+	"version": "1.0.0",
+	"minAppVersion": "0.15.0",
+	"description": "Bidirectional sync between Obsidian files and Notion pages.",
+	"author": "enkoder",
+	"isDesktopOnly": true
+}
