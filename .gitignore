@@ -1,7 +1,8 @@
 # npm
 node_modules
 
-# Exclude sourcemaps
+# Build output
+main.js
 *.map
 
 # obsidian settings (contains API key)
