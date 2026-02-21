@@ -7,16 +7,16 @@ export type SyncDirection = "push" | "pull";
 
 interface SyncResult {
 	file: string;
+	direction?: SyncDirection;
 	success: boolean;
 	error?: string;
 }
 
 function getSyncDirection(frontmatter: Record<string, unknown> | undefined): SyncDirection {
 	const dir = frontmatter?.["sync"];
-	if (dir === "pull") {
-		return "pull";
-	}
-	return "push";
+	if (dir === "push") return "push";
+	if (dir === "pull") return "pull";
+	throw new Error('Frontmatter must include sync: "push" or "pull"');
 }
 
 /**
@@ -44,7 +44,7 @@ export async function syncFile(app: App, client: NotionMcpClient, file: TFile): 
 			await app.vault.modify(file, newContent);
 		}
 
-		return { file: file.path, success: true };
+		return { file: file.path, direction, success: true };
 	} catch (e) {
 		const msg = e instanceof Error ? e.message : String(e);
 		return { file: file.path, success: false, error: msg };
@@ -86,14 +86,15 @@ export async function syncAllFiles(app: App, client: NotionMcpClient): Promise<v
 		results.push(result);
 	}
 
-	const succeeded = results.filter((r) => r.success).length;
+	const succeeded = results.filter((r) => r.success);
 	const failed = results.filter((r) => !r.success);
 
 	if (failed.length === 0) {
-		new Notice(`Notion sync complete: ${succeeded}/${results.length} files synced.`);
+		const summary = succeeded.map((r) => `  ${r.file} (${r.direction})`).join("\n");
+		new Notice(`Notion sync complete: ${succeeded.length}/${results.length} files synced.\n${summary}`);
 	} else {
 		new Notice(
-			`Notion sync done: ${succeeded} succeeded, ${failed.length} failed.\n` +
+			`Notion sync done: ${succeeded.length} succeeded, ${failed.length} failed.\n` +
 				failed.map((f) => `  ${f.file}: ${f.error}`).join("\n"),
 			10000,
 		);

@@ -148,7 +148,7 @@ export default class NotionSyncPlugin extends Plugin {
 		const result = await syncFile(this.app, client, file);
 
 		if (result.success) {
-			new Notice(`Synced ${file.basename} successfully.`);
+			new Notice(`Synced ${file.basename} (${result.direction}) successfully.`);
 		} else {
 			new Notice(`Failed to sync ${file.basename}: ${result.error}`, 8000);
 		}
