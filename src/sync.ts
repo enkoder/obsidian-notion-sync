@@ -1,6 +1,6 @@
 import { App, Notice, TFile } from "obsidian";
 import { NotionMcpClient } from "./mcp-client";
-import { preprocessForNotion, notionResponseToMarkdown } from "./converter";
+import { preprocessForNotion, notionResponseToMarkdown, extractNotionTitle } from "./converter";
 import { splitFrontmatterAndBody, joinFrontmatterAndBody } from "./utils";
 
 export type SyncDirection = "push" | "pull";
@@ -40,7 +40,20 @@ export async function syncFile(app: App, client: NotionMcpClient, file: TFile): 
 		} else {
 			const notionRaw = await client.fetchPage(notionUrl);
 			const notionContent = notionResponseToMarkdown(notionRaw);
-			const newContent = joinFrontmatterAndBody(frontmatter, notionContent);
+			const title = extractNotionTitle(notionRaw);
+
+			// Update frontmatter with title if extracted
+			let updatedFrontmatter = frontmatter;
+			if (title) {
+				if (updatedFrontmatter.includes("title:")) {
+					updatedFrontmatter = updatedFrontmatter.replace(/^title:.*$/m, `title: "${title}"`);
+				} else {
+					// Insert title before the closing ---
+					updatedFrontmatter = updatedFrontmatter.replace(/---\n?$/, `title: "${title}"\n---\n`);
+				}
+			}
+
+			const newContent = joinFrontmatterAndBody(updatedFrontmatter, notionContent);
 			await app.vault.modify(file, newContent);
 		}
 

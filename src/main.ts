@@ -82,8 +82,10 @@ export default class NotionSyncPlugin extends Plugin {
 		if (this._authData.tokens) {
 			try {
 				await this.connectMcp();
-			} catch {
-				// Silently fail — user can manually connect
+			} catch (e) {
+				const msg = e instanceof Error ? e.message : String(e);
+				console.warn("[notion-sync] Auto-connect failed:", msg);
+				new Notice("Notion auto-connect failed. Use 'Connect to Notion' to reconnect.", 5000);
 			}
 		}
 	}

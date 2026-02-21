@@ -1,6 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
+import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { OAuthClientMetadata, OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { Notice } from "obsidian";
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -9,9 +10,9 @@ import * as http from "http";
 import { extractPageId } from "./utils";
 
 const NOTION_MCP_URL = "https://mcp.notion.com/mcp";
-const CALLBACK_PORT = 38391;
+const CALLBACK_PORT_START = 38391;
+const CALLBACK_PORT_END = 38399;
 const CALLBACK_PATH = "/callback";
-const REDIRECT_URI = `http://localhost:${CALLBACK_PORT}${CALLBACK_PATH}`;
 
 /**
  * Persistent data stored via plugin.saveData() / plugin.loadData().
@@ -37,19 +38,24 @@ class ObsidianOAuthProvider implements OAuthClientProvider {
 	private _saveFn: SaveDataFn;
 	private _authResolve?: (code: string) => void;
 	private _callbackServer?: http.Server;
+	private _activePort: number = CALLBACK_PORT_START;
 
 	constructor(data: McpAuthData, saveFn: SaveDataFn) {
 		this._data = data;
 		this._saveFn = saveFn;
 	}
 
+	private get _redirectUri(): string {
+		return `http://localhost:${this._activePort}${CALLBACK_PATH}`;
+	}
+
 	get redirectUrl(): string {
-		return REDIRECT_URI;
+		return this._redirectUri;
 	}
 
 	get clientMetadata(): OAuthClientMetadata {
 		return {
-			redirect_uris: [REDIRECT_URI],
+			redirect_uris: [`http://localhost:${this._activePort}${CALLBACK_PATH}`],
 			client_name: "Obsidian Notion Sync",
 			grant_types: ["authorization_code", "refresh_token"],
 			response_types: ["code"],
@@ -124,8 +130,8 @@ class ObsidianOAuthProvider implements OAuthClientProvider {
 	private async _startCallbackServer(): Promise<void> {
 		if (this._callbackServer) return;
 
-		this._callbackServer = http.createServer((req, res) => {
-			const url = new URL(req.url ?? "/", `http://localhost:${CALLBACK_PORT}`);
+		const server = http.createServer((req, res) => {
+			const url = new URL(req.url ?? "/", `http://localhost:${this._activePort}`);
 
 			if (url.pathname !== CALLBACK_PATH) {
 				res.writeHead(404);
@@ -154,10 +160,25 @@ class ObsidianOAuthProvider implements OAuthClientProvider {
 			}
 		});
 
-		await new Promise<void>((resolve, reject) => {
-			this._callbackServer!.listen(CALLBACK_PORT, "127.0.0.1", () => resolve());
-			this._callbackServer!.on("error", reject);
-		});
+		// Try ports in range until one is available
+		for (let port = CALLBACK_PORT_START; port <= CALLBACK_PORT_END; port++) {
+			try {
+				await new Promise<void>((resolve, reject) => {
+					server.once("error", reject);
+					server.listen(port, "127.0.0.1", () => {
+						server.removeAllListeners("error");
+						resolve();
+					});
+				});
+				this._activePort = port;
+				this._callbackServer = server;
+				return;
+			} catch {
+				// Port in use, try next
+			}
+		}
+
+		throw new Error(`No available port in range ${CALLBACK_PORT_START}-${CALLBACK_PORT_END} for OAuth callback`);
 	}
 
 	private _stopCallbackServer(): void {
@@ -212,9 +233,7 @@ export class NotionMcpClient {
 		} catch (e: unknown) {
 			// If we get an UnauthorizedError, the OAuth redirect was triggered.
 			// Wait for the callback and finish auth.
-			if (e && typeof e === "object" && "message" in e &&
-				typeof (e as { message: string }).message === "string" &&
-				(e as { message: string }).message.includes("Unauthorized")) {
+			if (e instanceof UnauthorizedError) {
 
 				new Notice("Waiting for Notion authorization...");
 				const code = await this._authProvider.waitForCallback();

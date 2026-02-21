@@ -59,6 +59,35 @@ export function notionResponseToMarkdown(raw: string): string {
 	return stripNotionXml(contentMatch[1] ?? "");
 }
 
+/**
+ * Extract the page title from a Notion MCP fetch response.
+ * Looks for a title property in the <properties> block.
+ */
+export function extractNotionTitle(raw: string): string | null {
+	let text = raw;
+	try {
+		const parsed = JSON.parse(raw);
+		if (parsed.text) text = parsed.text;
+	} catch {
+		// Not JSON
+	}
+
+	// Match title property: <property name="title">Some Title</property>
+	const titleMatch = text.match(/<property\s+name="title"[^>]*>([\s\S]*?)<\/property>/);
+	if (titleMatch?.[1]) {
+		return titleMatch[1].replace(/<[^>]+>/g, "").trim();
+	}
+
+	// Fallback: first heading in the content
+	const contentMatch = text.match(/<content>([\s\S]*?)<\/content>/);
+	if (contentMatch?.[1]) {
+		const headingMatch = contentMatch[1].match(/^#\s+(.+)$/m);
+		if (headingMatch?.[1]) return headingMatch[1].trim();
+	}
+
+	return null;
+}
+
 function stripNotionXml(content: string): string {
 	let result = content;
 
